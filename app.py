@@ -34,8 +34,8 @@ SYMBOLS = {
 TIMEFRAMES = {
     "M5": ("5m", "7d"),
     "M15": ("15m", "60d"),
-    "H1": ("60m", "730d"),
-    "H4": ("60m", "730d"),
+    "H1": ("60m", "60d"),
+    "H4": ("60m", "60d"),
     "D1": ("1d", "5y"),
 }
 
@@ -43,34 +43,51 @@ TIMEFRAMES = {
 @st.cache_data(ttl=60, show_spinner=False)
 def load_market_data(ticker: str, timeframe: str) -> pd.DataFrame:
     interval, period = TIMEFRAMES[timeframe]
-    data = yf.download(
-        ticker,
-        period=period,
-        interval=interval,
-        auto_adjust=False,
-        progress=False,
-        threads=False,
-    )
-    if data is None or data.empty:
-        return pd.DataFrame()
+    # Yahoo may not provide intraday spot-gold candles consistently.
+    # GC=F is a gold-futures proxy, not the broker's XAUUSD spot feed.
+    candidates = [ticker]
+    if ticker == "XAUUSD=X":
+        candidates.append("GC=F")
 
-    if isinstance(data.columns, pd.MultiIndex):
-        data.columns = data.columns.get_level_values(0)
+    for candidate in candidates:
+        try:
+            data = yf.download(
+                candidate,
+                period=period,
+                interval=interval,
+                auto_adjust=False,
+                progress=False,
+                threads=False,
+                timeout=15,
+            )
+        except Exception:
+            continue
 
-    required = ["Open", "High", "Low", "Close"]
-    if not all(column in data.columns for column in required):
-        return pd.DataFrame()
+        if data is None or data.empty:
+            continue
 
-    data = data[required + (["Volume"] if "Volume" in data.columns else [])].copy()
-    data = data.dropna(subset=required)
+        if isinstance(data.columns, pd.MultiIndex):
+            data.columns = data.columns.get_level_values(0)
 
-    if timeframe == "H4":
-        aggregation = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
-        if "Volume" in data.columns:
-            aggregation["Volume"] = "sum"
-        data = data.resample("4h").agg(aggregation).dropna()
+        required = ["Open", "High", "Low", "Close"]
+        if not all(column in data.columns for column in required):
+            continue
 
-    return data.tail(500)
+        data = data[required + (["Volume"] if "Volume" in data.columns else [])].copy()
+        data = data.dropna(subset=required)
+        if data.empty:
+            continue
+
+        if timeframe == "H4":
+            aggregation = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
+            if "Volume" in data.columns:
+                aggregation["Volume"] = "sum"
+            data = data.resample("4h").agg(aggregation).dropna()
+
+        data.attrs["source_ticker"] = candidate
+        return data.tail(500)
+
+    return pd.DataFrame()
 
 
 def add_indicators(data: pd.DataFrame) -> pd.DataFrame:
@@ -258,8 +275,16 @@ with st.spinner("กำลังดึงข้อมูลตลาดและ
 
 if raw.empty or len(raw) < 30:
     st.error("ยังดึงข้อมูลราคาไม่ได้หรือมีข้อมูลไม่เพียงพอ กรุณาลองใหม่ภายหลัง หรือเปลี่ยนกรอบเวลา")
-    st.info("ข้อมูลฟรีจาก Yahoo Finance อาจล่าช้า จำกัดช่วงเวลา หรือไม่ตรงกับราคาของโบรกเกอร์ MT5")
+    st.info("Yahoo Finance อาจจำกัดคำขอหรือไม่มีข้อมูลในกรอบเวลานี้ ลองกดโหลดใหม่หรือเปลี่ยนกรอบเวลา")
     st.stop()
+
+actual_source = raw.attrs.get("source_ticker", ticker)
+if ticker == "XAUUSD=X" and actual_source == "GC=F":
+    st.warning("ขณะนี้ใช้ GC=F (Gold Futures) เป็นข้อมูลสำรอง ไม่ใช่ราคา Spot XAUUSD ของโบรกเกอร์")
+elif ticker == "XAUUSD=X":
+    st.caption("แหล่งข้อมูล: Yahoo Finance · XAUUSD อ้างอิง ไม่รับประกันว่าตรงกับราคาโบรกเกอร์")
+else:
+    st.caption("แหล่งข้อมูล: Yahoo Finance · " + actual_source)
 
 df = add_indicators(raw)
 analysis = analyze_market(df)
