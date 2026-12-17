@@ -22,3 +22,6 @@ jobs:
           pip install pandas numpy pytest
       - name: Run tests
         run: pytest -q
+
+      - name: Compile application and modules
+        run: python -m compileall -q app.py analysis engine risk
