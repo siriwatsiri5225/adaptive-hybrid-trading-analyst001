@@ -217,8 +217,6 @@ def make_chart(df: pd.DataFrame, result: dict, mode: str) -> go.Figure:
     if mode == "Analysis Mode":
         fig.add_trace(go.Scatter(x=df.index, y=df["EMA200"], name="EMA 200", line=dict(width=1, dash="dot")))
 
-        for i, level in result["support"][-4:]:
-            pass
         for level in result["support"][-4:]:
             fig.add_hline(y=level, line_dash="dot", opacity=.45, annotation_text="Support")
         for level in result["resistance"][-4:]:
