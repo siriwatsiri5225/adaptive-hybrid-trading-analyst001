@@ -25,11 +25,24 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("📈 Adaptive Hybrid Trading Analyst")
-st.caption("GOLD · BITCOIN | Market Structure · SMC · ICT · Price Action · Indicators")
+st.caption("GOLD · BITCOIN · OIL · DXY · US 10Y | Structure · SMC/ICT · Price Action · Multi-Asset Context")
 
 SYMBOLS = {
-    "ทองคำ — XAUUSD": "XAUUSD=X",
+    "ทองคำ — XAUUSD (Spot อ้างอิง)": "XAUUSD=X",
     "Bitcoin — BTCUSD": "BTC-USD",
+    "น้ำมัน WTI — CL": "CL=F",
+    "น้ำมัน Brent — BZ": "BZ=F",
+    "ดัชนีดอลลาร์ — DXY": "DX-Y.NYB",
+    "พันธบัตรสหรัฐ 10 ปี — US10Y": "^TNX",
+}
+
+FALLBACK_SYMBOLS = {
+    "XAUUSD=X": ["XAUUSD=X", "GC=F"],
+    "BTC-USD": ["BTC-USD"],
+    "CL=F": ["CL=F"],
+    "BZ=F": ["BZ=F"],
+    "DX-Y.NYB": ["DX-Y.NYB", "UUP"],
+    "^TNX": ["^TNX"],
 }
 TIMEFRAMES = {
     "M5": ("5m", "7d"),
@@ -43,11 +56,9 @@ TIMEFRAMES = {
 @st.cache_data(ttl=60, show_spinner=False)
 def load_market_data(ticker: str, timeframe: str) -> pd.DataFrame:
     interval, period = TIMEFRAMES[timeframe]
-    # Yahoo may not provide intraday spot-gold candles consistently.
-    # GC=F is a gold-futures proxy, not the broker's XAUUSD spot feed.
-    candidates = [ticker]
-    if ticker == "XAUUSD=X":
-        candidates.append("GC=F")
+    # Free Yahoo Finance symbols are reference feeds, not broker execution prices.
+    # GC=F and UUP are explicitly labeled proxies when used as fallbacks.
+    candidates = FALLBACK_SYMBOLS.get(ticker, [ticker])
 
     for candidate in candidates:
         try:
@@ -263,6 +274,7 @@ with st.sidebar:
     timeframe = st.selectbox("กรอบเวลา", list(TIMEFRAMES.keys()), index=2)
     mode = st.radio("โหมดแสดงผล", ["Analysis Mode", "Trading Mode"], horizontal=False)
     st.caption("Analysis = แสดงรายละเอียด | Trading = ลดข้อมูลบนกราฟ")
+    st.caption("ข้อมูลหลายสินทรัพย์เป็นข้อมูลอ้างอิงฟรี อาจล่าช้าหรือขาดช่วง")
     refresh = st.button("🔄 โหลดข้อมูลใหม่", use_container_width=True)
     uploaded_chart = st.file_uploader("อัปโหลดภาพกราฟ (PNG/JPG)", type=["png", "jpg", "jpeg"])
 
@@ -280,11 +292,15 @@ if raw.empty or len(raw) < 30:
 
 actual_source = raw.attrs.get("source_ticker", ticker)
 if ticker == "XAUUSD=X" and actual_source == "GC=F":
-    st.warning("ขณะนี้ใช้ GC=F (Gold Futures) เป็นข้อมูลสำรอง ไม่ใช่ราคา Spot XAUUSD ของโบรกเกอร์")
+    st.warning("กำลังใช้ GC=F (Gold Futures) เป็นตัวแทน ไม่ใช่ราคา Spot XAUUSD ของโบรกเกอร์")
+elif ticker == "DX-Y.NYB" and actual_source == "UUP":
+    st.warning("กำลังใช้ UUP ETF เป็นตัวแทนทิศทางดอลลาร์ ไม่ใช่ดัชนี DXY โดยตรง")
 elif ticker == "XAUUSD=X":
     st.caption("แหล่งข้อมูล: Yahoo Finance · XAUUSD อ้างอิง ไม่รับประกันว่าตรงกับราคาโบรกเกอร์")
+elif ticker == "^TNX":
+    st.caption("แหล่งข้อมูล: Yahoo Finance · ^TNX แสดงผลตอบแทนพันธบัตร 10 ปีในรูปแบบดัชนีเปอร์เซ็นต์ ไม่ใช่ราคาพันธบัตร")
 else:
-    st.caption("แหล่งข้อมูล: Yahoo Finance · " + actual_source)
+    st.caption("แหล่งข้อมูล: Yahoo Finance · " + actual_source + " (ข้อมูลอ้างอิง ไม่ใช่ราคาโบรกเกอร์)")
 
 df = add_indicators(raw)
 analysis = analyze_market(df)
