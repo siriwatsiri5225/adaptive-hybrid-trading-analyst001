@@ -18,6 +18,7 @@
 - `analysis/zones.py`: ตรวจจับ FVG และ Order Block candidates พร้อมคะแนนโซนเบื้องต้น
 - `engine/trend_following.py`: ประเมิน Trend Following + Pullback และเลือก Early/Confirmation/WAIT
 - `risk/dynamic_tp.py`: สร้าง TP Ladder ตาม Point Size ที่ผู้ใช้กำหนด และตรวจสอบ RR geometry
+- `risk/trade_plan.py`: คำนวณ Stop Loss อ้างอิงขอบโซนและ ATR พร้อมประเมิน RR/ความเสี่ยงเบื้องต้น
 - `tests/`: ชุดทดสอบโครงสร้าง โซน และ TP
 
 ## แนวทางกลยุทธ์ที่กำหนด
