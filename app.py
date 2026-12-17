@@ -10,7 +10,7 @@ import streamlit as st
 import yfinance as yf
 
 from engine.trend_following import evaluate_trend_pullback
-from risk.dynamic_tp import build_tp_ladder
+from risk.trade_plan import build_trade_plan
 
 st.set_page_config(
     page_title="Adaptive Hybrid Trading Analyst",
@@ -382,22 +382,30 @@ if setup.blocked_reasons:
     for reason in setup.blocked_reasons:
         st.write("• " + reason)
 
-if setup.direction in {"BUY", "SELL"}:
-    st.info("นี่คือ Setup สำหรับให้ผู้ใช้พิจารณา ไม่ใช่คำสั่งซื้อขาย และยังต้องคำนวณ SL/RR จากโครงสร้างก่อนใช้งาน")
-    if point_size > 0:
-        try:
-            tp_levels = build_tp_ladder(price, setup.direction, point_size, max_levels=10)
-            st.markdown("**ตัวอย่างบันได TP จากราคาปัจจุบัน**")
-            st.caption("เป็นระยะอ้างอิงจากราคาปัจจุบัน ไม่ใช่ Entry ที่ยืนยันแล้ว และไม่รวมต้นทุน")
+if setup.direction in {"BUY", "SELL"} and setup.zone is not None:
+    st.info("นี่คือแผนราคาอ้างอิงเพื่อให้ผู้ใช้ตรวจสอบ ไม่ใช่คำสั่งซื้อขาย และยังไม่รวม Spread/Slippage/Commission")
+    try:
+        plan = build_trade_plan(
+            setup.direction, price, setup.zone.low, setup.zone.high,
+            float(analysis["atr"]), point_size,
+        )
+        p1, p2, p3 = st.columns(3)
+        p1.metric("Entry อ้างอิง", f"{plan.entry_reference:,.5f}")
+        p2.metric("Structural SL", f"{plan.stop_loss:,.5f}")
+        p3.metric("Risk Score", f"{plan.risk_score}/100")
+        if plan.first_target_rr is not None:
+            st.metric("RR ถึง TP แรก", f"1:{plan.first_target_rr:.2f}")
+        if plan.take_profits:
+            st.markdown("**Dynamic TP Ladder**")
             tp_cols = st.columns(4)
-            for i, level in enumerate(tp_levels[:8]):
+            for i, level in enumerate(plan.take_profits[:8]):
                 tp_cols[i % 4].metric(level.name, f"{level.price:,.5f}")
-        except ValueError as exc:
-            st.error(f"ไม่สามารถคำนวณ TP ได้: {exc}")
-    else:
-        st.warning("ยังไม่ได้กำหนด Point Size จึงแสดงได้เฉพาะแนวคิด TP เป็นจุด ไม่คำนวณราคาเป้าหมาย")
+        for warning in plan.warnings:
+            st.warning(warning)
+    except ValueError as exc:
+        st.error(f"ไม่สามารถสร้างแผนความเสี่ยงได้: {exc}")
 else:
-    st.caption("ยังไม่มีราคาเข้าแนะนำ จึงไม่สร้าง TP ปลอมขึ้นมา")
+    st.caption("ยังไม่มี Setup ที่ผ่านเงื่อนไข จึงไม่สร้าง Entry, SL หรือ TP ขึ้นมา");
 
 st.divider()
 st.subheader("🖼️ ภาพกราฟที่อัปโหลด")
