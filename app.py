@@ -9,6 +9,9 @@ import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
 
+from engine.trend_following import evaluate_trend_pullback
+from risk.dynamic_tp import build_tp_ladder
+
 st.set_page_config(
     page_title="Adaptive Hybrid Trading Analyst",
     page_icon="📈",
@@ -275,6 +278,12 @@ with st.sidebar:
     mode = st.radio("โหมดแสดงผล", ["Analysis Mode", "Trading Mode"], horizontal=False)
     st.caption("Analysis = แสดงรายละเอียด | Trading = ลดข้อมูลบนกราฟ")
     st.caption("ข้อมูลหลายสินทรัพย์เป็นข้อมูลอ้างอิงฟรี อาจล่าช้าหรือขาดช่วง")
+    point_size = st.number_input(
+        "Point Size ของสินทรัพย์นี้",
+        min_value=0.0, value=0.0, step=0.0001, format="%.6f",
+        help="ใส่ Point Size ตามสัญลักษณ์และโบรกเกอร์ของคุณ ค่า 0 คือยังไม่กำหนดและจะไม่คำนวณราคา TP",
+    )
+    st.caption("ต้องตั้ง Point Size ให้ตรงกับโบรกเกอร์ก่อนใช้ TP เป็นราคา")
     refresh = st.button("🔄 โหลดข้อมูลใหม่", use_container_width=True)
     uploaded_chart = st.file_uploader("อัปโหลดภาพกราฟ (PNG/JPG)", type=["png", "jpg", "jpeg"])
 
@@ -304,6 +313,7 @@ else:
 
 df = add_indicators(raw)
 analysis = analyze_market(df)
+setup = evaluate_trend_pullback(df)
 price = analysis["price"]
 
 c1, c2, c3, c4 = st.columns(4)
@@ -340,24 +350,44 @@ if mode == "Analysis Mode":
     st.caption("OB, Trendline, Killzone, OTE, SMT และการยืนยัน MSS แบบ ICT ขั้นสูง จะเพิ่มเป็นโมดูลถัดไปหลังจากทดสอบกฎพื้นฐาน")
 
 st.divider()
-st.subheader("🎯 Trade Signal")
-signal_color = {"BUY": "🟢", "SELL": "🔴", "WAIT": "🟡"}[analysis["signal"]]
-st.markdown(f"## {signal_color} {analysis['signal']}")
-st.write(analysis["signal_reason"])
-st.metric("คะแนนองค์ประกอบ", f"{analysis['score']} (ช่วง -6 ถึง +6 โดยประมาณ)")
+st.subheader("🎯 Adaptive Trend-Following Setup")
+st.caption("ระบบเน้นตามแนวโน้มและรอ Pullback · ระบบเสนอแผนเท่านั้น ผู้ใช้เป็นผู้ตัดสินใจ")
+sc1, sc2, sc3 = st.columns(3)
+sc1.metric("Setup Score", f"{setup.setup_score}/100")
+sc2.metric("Zone Score", f"{setup.zone_score}/100")
+sc3.metric("รูปแบบเข้า", setup.entry_style)
+if setup.direction == "WAIT":
+    st.warning("WAIT — ยังไม่มี Setup ที่ผ่านเงื่อนไข")
+else:
+    st.success(f"{setup.direction} · {setup.entry_style}")
+if setup.zone is not None:
+    z = setup.zone
+    st.write(f"โซนที่เลือก: {z.kind} · {z.direction} · {z.low:,.5f} – {z.high:,.5f} · {z.grade} ({setup.zone_score}/100)")
+if setup.reasons:
+    st.markdown("**หลักฐานสนับสนุน**")
+    for reason in setup.reasons:
+        st.write("• " + reason)
+if setup.blocked_reasons:
+    st.markdown("**สิ่งที่ยังขาด / เหตุผลที่ยังไม่เข้า**")
+    for reason in setup.blocked_reasons:
+        st.write("• " + reason)
 
-if analysis["signal"] != "WAIT":
-    direction = 1 if analysis["signal"] == "BUY" else -1
-    entry = price
-    stop = entry - direction * analysis["atr"] * 1.5
-    target1 = entry + direction * analysis["atr"] * 1.5
-    target2 = entry + direction * analysis["atr"] * 3.0
-    x1, x2, x3, x4 = st.columns(4)
-    x1.metric("Entry (อ้างอิง)", f"{entry:,.2f}")
-    x2.metric("Stop Loss", f"{stop:,.2f}")
-    x3.metric("Take Profit 1", f"{target1:,.2f}")
-    x4.metric("Take Profit 2", f"{target2:,.2f}")
-    st.caption("ระดับราคาเป็นตัวอย่างคำนวณจาก ATR เพื่อการศึกษา ยังไม่ใช่คำสั่งซื้อขายหรือสัญญาณที่ผ่านการทดสอบ")
+if setup.direction in {"BUY", "SELL"}:
+    st.info("นี่คือ Setup สำหรับให้ผู้ใช้พิจารณา ไม่ใช่คำสั่งซื้อขาย และยังต้องคำนวณ SL/RR จากโครงสร้างก่อนใช้งาน")
+    if point_size > 0:
+        try:
+            tp_levels = build_tp_ladder(price, setup.direction, point_size, max_levels=10)
+            st.markdown("**ตัวอย่างบันได TP จากราคาปัจจุบัน**")
+            st.caption("เป็นระยะอ้างอิงจากราคาปัจจุบัน ไม่ใช่ Entry ที่ยืนยันแล้ว และไม่รวมต้นทุน")
+            tp_cols = st.columns(4)
+            for i, level in enumerate(tp_levels[:8]):
+                tp_cols[i % 4].metric(level.name, f"{level.price:,.5f}")
+        except ValueError as exc:
+            st.error(f"ไม่สามารถคำนวณ TP ได้: {exc}")
+    else:
+        st.warning("ยังไม่ได้กำหนด Point Size จึงแสดงได้เฉพาะแนวคิด TP เป็นจุด ไม่คำนวณราคาเป้าหมาย")
+else:
+    st.caption("ยังไม่มีราคาเข้าแนะนำ จึงไม่สร้าง TP ปลอมขึ้นมา")
 
 st.divider()
 st.subheader("🖼️ ภาพกราฟที่อัปโหลด")
