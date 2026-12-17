@@ -1,0 +1,335 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+import yfinance as yf
+
+st.set_page_config(
+    page_title="Adaptive Hybrid Trading Analyst",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+st.markdown("""
+<style>
+    .block-container {padding-top: 1.3rem; padding-bottom: 2rem;}
+    div[data-testid="stMetric"] {background: rgba(120,120,120,.08); padding: 12px; border-radius: 12px;}
+    .small-note {font-size: .82rem; opacity: .75;}
+</style>
+""", unsafe_allow_html=True)
+
+st.title("📈 Adaptive Hybrid Trading Analyst")
+st.caption("GOLD · BITCOIN | Market Structure · SMC · ICT · Price Action · Indicators")
+
+SYMBOLS = {
+    "ทองคำ — XAUUSD": "XAUUSD=X",
+    "Bitcoin — BTCUSD": "BTC-USD",
+}
+TIMEFRAMES = {
+    "M5": ("5m", "7d"),
+    "M15": ("15m", "60d"),
+    "H1": ("60m", "730d"),
+    "H4": ("60m", "730d"),
+    "D1": ("1d", "5y"),
+}
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def load_market_data(ticker: str, timeframe: str) -> pd.DataFrame:
+    interval, period = TIMEFRAMES[timeframe]
+    data = yf.download(
+        ticker,
+        period=period,
+        interval=interval,
+        auto_adjust=False,
+        progress=False,
+        threads=False,
+    )
+    if data is None or data.empty:
+        return pd.DataFrame()
+
+    if isinstance(data.columns, pd.MultiIndex):
+        data.columns = data.columns.get_level_values(0)
+
+    required = ["Open", "High", "Low", "Close"]
+    if not all(column in data.columns for column in required):
+        return pd.DataFrame()
+
+    data = data[required + (["Volume"] if "Volume" in data.columns else [])].copy()
+    data = data.dropna(subset=required)
+
+    if timeframe == "H4":
+        aggregation = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
+        if "Volume" in data.columns:
+            aggregation["Volume"] = "sum"
+        data = data.resample("4h").agg(aggregation).dropna()
+
+    return data.tail(500)
+
+
+def add_indicators(data: pd.DataFrame) -> pd.DataFrame:
+    df = data.copy()
+    close = df["Close"]
+    df["EMA20"] = close.ewm(span=20, adjust=False).mean()
+    df["EMA50"] = close.ewm(span=50, adjust=False).mean()
+    df["EMA200"] = close.ewm(span=200, adjust=False).mean()
+
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
+    rs = gain / loss.replace(0, np.nan)
+    df["RSI"] = 100 - (100 / (1 + rs))
+
+    previous_close = close.shift(1)
+    true_range = pd.concat(
+        [
+            df["High"] - df["Low"],
+            (df["High"] - previous_close).abs(),
+            (df["Low"] - previous_close).abs(),
+        ],
+        axis=1,
+    ).max(axis=1)
+    df["ATR"] = true_range.ewm(alpha=1 / 14, adjust=False).mean()
+    return df
+
+
+def find_swings(df: pd.DataFrame, window: int = 3):
+    highs, lows = [], []
+    for i in range(window, len(df) - window):
+        high = df["High"].iloc[i]
+        low = df["Low"].iloc[i]
+        if high >= df["High"].iloc[i-window:i+window+1].max():
+            highs.append((i, float(high)))
+        if low <= df["Low"].iloc[i-window:i+window+1].min():
+            lows.append((i, float(low)))
+    return highs, lows
+
+
+def analyze_market(df: pd.DataFrame) -> dict:
+    latest = df.iloc[-1]
+    price = float(latest["Close"])
+    ema20 = float(latest["EMA20"])
+    ema50 = float(latest["EMA50"])
+    ema200 = float(latest["EMA200"]) if pd.notna(latest["EMA200"]) else np.nan
+    rsi = float(latest["RSI"]) if pd.notna(latest["RSI"]) else 50.0
+    atr = float(latest["ATR"]) if pd.notna(latest["ATR"]) else price * 0.005
+
+    if price > ema20 > ema50 and (np.isnan(ema200) or ema50 > ema200):
+        trend = "ขาขึ้น"
+        trend_direction = 1
+    elif price < ema20 < ema50 and (np.isnan(ema200) or ema50 < ema200):
+        trend = "ขาลง"
+        trend_direction = -1
+    else:
+        trend = "Sideway / ผสม"
+        trend_direction = 0
+
+    highs, lows = find_swings(df)
+    last_highs = highs[-2:]
+    last_lows = lows[-2:]
+    structure = "ยังระบุไม่ได้"
+    structure_direction = 0
+    if len(last_highs) == 2 and len(last_lows) == 2:
+        hh = last_highs[-1][1] > last_highs[-2][1]
+        hl = last_lows[-1][1] > last_lows[-2][1]
+        lh = last_highs[-1][1] < last_highs[-2][1]
+        ll = last_lows[-1][1] < last_lows[-2][1]
+        if hh and hl:
+            structure, structure_direction = "HH + HL", 1
+        elif lh and ll:
+            structure, structure_direction = "LH + LL", -1
+        elif hh or hl:
+            structure = "โครงสร้างเริ่มยกตัว"
+            structure_direction = 1
+        elif lh or ll:
+            structure = "โครงสร้างเริ่มอ่อนตัว"
+            structure_direction = -1
+
+    recent = df.tail(20)
+    previous = df.iloc[-2]
+    prior_high = float(df["High"].iloc[-21:-1].max()) if len(df) > 21 else float(recent["High"].max())
+    prior_low = float(df["Low"].iloc[-21:-1].min()) if len(df) > 21 else float(recent["Low"].min())
+    sweep_high = float(latest["High"]) > prior_high and price < prior_high
+    sweep_low = float(latest["Low"]) < prior_low and price > prior_low
+
+    bullish_fvg = []
+    bearish_fvg = []
+    for i in range(max(2, len(df) - 80), len(df)):
+        if float(df["Low"].iloc[i]) > float(df["High"].iloc[i-2]):
+            bullish_fvg.append((i, float(df["High"].iloc[i-2]), float(df["Low"].iloc[i])))
+        if float(df["High"].iloc[i]) < float(df["Low"].iloc[i-2]):
+            bearish_fvg.append((i, float(df["High"].iloc[i]), float(df["Low"].iloc[i-2])))
+
+    mss = "ยังไม่พบ MSS ตามกฎเบื้องต้น"
+    if last_highs and price > last_highs[-1][1] and trend_direction == 1:
+        mss = "อาจเกิด Bullish structure break"
+    elif last_lows and price < last_lows[-1][1] and trend_direction == -1:
+        mss = "อาจเกิด Bearish structure break"
+
+    atr_percent = atr / price * 100 if price else 0
+    volatility = "สูง" if atr_percent > 1.2 else "ปานกลาง" if atr_percent > 0.45 else "ต่ำ"
+
+    score = 0
+    score += trend_direction * 2
+    score += structure_direction
+    score += 1 if sweep_low else -1 if sweep_high else 0
+    score += 1 if bullish_fvg and bullish_fvg[-1][0] >= len(df) - 5 else 0
+    score -= 1 if bearish_fvg and bearish_fvg[-1][0] >= len(df) - 5 else 0
+    score += 1 if rsi > 50 and rsi < 70 else -1 if rsi < 50 and rsi > 30 else 0
+
+    if score >= 3:
+        signal = "BUY"
+        signal_reason = "คะแนนองค์ประกอบเอนเอียงฝั่งซื้อ"
+    elif score <= -3:
+        signal = "SELL"
+        signal_reason = "คะแนนองค์ประกอบเอนเอียงฝั่งขาย"
+    else:
+        signal = "WAIT"
+        signal_reason = "หลักฐานยังไม่สอดคล้องกันมากพอ"
+
+    return {
+        "price": price, "ema20": ema20, "ema50": ema50, "ema200": ema200,
+        "rsi": rsi, "atr": atr, "trend": trend, "trend_direction": trend_direction,
+        "structure": structure, "structure_direction": structure_direction,
+        "highs": highs, "lows": lows, "sweep_high": sweep_high, "sweep_low": sweep_low,
+        "bullish_fvg": bullish_fvg, "bearish_fvg": bearish_fvg, "mss": mss,
+        "volatility": volatility, "atr_percent": atr_percent, "score": score,
+        "signal": signal, "signal_reason": signal_reason,
+        "support": sorted([x[1] for x in lows[-8:]]),
+        "resistance": sorted([x[1] for x in highs[-8:]]),
+    }
+
+
+def make_chart(df: pd.DataFrame, result: dict, mode: str) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(
+        x=df.index, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"],
+        name="ราคา",
+    ))
+    fig.add_trace(go.Scatter(x=df.index, y=df["EMA20"], name="EMA 20", line=dict(width=1)))
+    fig.add_trace(go.Scatter(x=df.index, y=df["EMA50"], name="EMA 50", line=dict(width=1)))
+    if mode == "Analysis Mode":
+        fig.add_trace(go.Scatter(x=df.index, y=df["EMA200"], name="EMA 200", line=dict(width=1, dash="dot")))
+
+        for i, level in result["support"][-4:]:
+            pass
+        for level in result["support"][-4:]:
+            fig.add_hline(y=level, line_dash="dot", opacity=.45, annotation_text="Support")
+        for level in result["resistance"][-4:]:
+            fig.add_hline(y=level, line_dash="dot", opacity=.45, annotation_text="Resistance")
+
+        for i, low, high in result["bullish_fvg"][-3:]:
+            fig.add_hrect(y0=low, y1=high, opacity=.12, line_width=0, annotation_text="Bullish FVG")
+        for i, low, high in result["bearish_fvg"][-3:]:
+            fig.add_hrect(y0=low, y1=high, opacity=.12, line_width=0, annotation_text="Bearish FVG")
+
+        for idx, price in result["highs"][-8:]:
+            fig.add_trace(go.Scatter(x=[df.index[idx]], y=[price], mode="markers", name="Swing High", marker=dict(symbol="triangle-down", size=8), showlegend=False))
+        for idx, price in result["lows"][-8:]:
+            fig.add_trace(go.Scatter(x=[df.index[idx]], y=[price], mode="markers", name="Swing Low", marker=dict(symbol="triangle-up", size=8), showlegend=False))
+
+    fig.update_layout(
+        height=650, template="plotly_dark", xaxis_rangeslider_visible=False,
+        margin=dict(l=10, r=10, t=35, b=10), legend=dict(orientation="h"),
+        yaxis_title="ราคา", hovermode="x unified",
+    )
+    return fig
+
+
+with st.sidebar:
+    st.header("ตั้งค่าการวิเคราะห์")
+    selected_symbol = st.selectbox("สินทรัพย์", list(SYMBOLS.keys()))
+    timeframe = st.selectbox("กรอบเวลา", list(TIMEFRAMES.keys()), index=2)
+    mode = st.radio("โหมดแสดงผล", ["Analysis Mode", "Trading Mode"], horizontal=False)
+    st.caption("Analysis = แสดงรายละเอียด | Trading = ลดข้อมูลบนกราฟ")
+    refresh = st.button("🔄 โหลดข้อมูลใหม่", use_container_width=True)
+    uploaded_chart = st.file_uploader("อัปโหลดภาพกราฟ (PNG/JPG)", type=["png", "jpg", "jpeg"])
+
+if refresh:
+    st.cache_data.clear()
+
+ticker = SYMBOLS[selected_symbol]
+with st.spinner("กำลังดึงข้อมูลตลาดและคำนวณตัวชี้วัด..."):
+    raw = load_market_data(ticker, timeframe)
+
+if raw.empty or len(raw) < 30:
+    st.error("ยังดึงข้อมูลราคาไม่ได้หรือมีข้อมูลไม่เพียงพอ กรุณาลองใหม่ภายหลัง หรือเปลี่ยนกรอบเวลา")
+    st.info("ข้อมูลฟรีจาก Yahoo Finance อาจล่าช้า จำกัดช่วงเวลา หรือไม่ตรงกับราคาของโบรกเกอร์ MT5")
+    st.stop()
+
+df = add_indicators(raw)
+analysis = analyze_market(df)
+price = analysis["price"]
+
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("ราคาล่าสุด", f"{price:,.2f}")
+c2.metric("แนวโน้ม", analysis["trend"])
+c3.metric("RSI (14)", f"{analysis['rsi']:.1f}")
+c4.metric("ความผันผวน (ATR)", analysis["volatility"])
+
+st.subheader(f"{selected_symbol} · {timeframe}")
+st.plotly_chart(make_chart(df, analysis, mode), use_container_width=True)
+
+if mode == "Analysis Mode":
+    left, middle, right = st.columns(3)
+    left.metric("Market Structure", analysis["structure"])
+    middle.metric("MSS / Structure Shift", analysis["mss"])
+    right.metric("ATR %", f"{analysis['atr_percent']:.2f}%")
+
+    a, b = st.columns(2)
+    with a:
+        st.markdown("#### แนวรับใกล้ราคา")
+        supports = [x for x in analysis["support"] if x < price]
+        st.write([round(x, 4) for x in sorted(supports, reverse=True)[:4]] or "ยังไม่พบ swing low ที่ยืนยัน")
+        st.markdown("#### Liquidity")
+        st.write("พบการกวาดเหนือยอดเดิม (possible buy-side sweep)" if analysis["sweep_high"] else "ไม่พบ buy-side sweep ล่าสุด")
+        st.write("พบการกวาดใต้ฐานเดิม (possible sell-side sweep)" if analysis["sweep_low"] else "ไม่พบ sell-side sweep ล่าสุด")
+    with b:
+        st.markdown("#### แนวต้านใกล้ราคา")
+        resistances = [x for x in analysis["resistance"] if x > price]
+        st.write([round(x, 4) for x in sorted(resistances)[:4]] or "ยังไม่พบ swing high ที่ยืนยัน")
+        st.markdown("#### Fair Value Gap")
+        st.write(f"Bullish FVG ที่ตรวจพบ: {len(analysis['bullish_fvg'])}")
+        st.write(f"Bearish FVG ที่ตรวจพบ: {len(analysis['bearish_fvg'])}")
+
+    st.caption("OB, Trendline, Killzone, OTE, SMT และการยืนยัน MSS แบบ ICT ขั้นสูง จะเพิ่มเป็นโมดูลถัดไปหลังจากทดสอบกฎพื้นฐาน")
+
+st.divider()
+st.subheader("🎯 Trade Signal")
+signal_color = {"BUY": "🟢", "SELL": "🔴", "WAIT": "🟡"}[analysis["signal"]]
+st.markdown(f"## {signal_color} {analysis['signal']}")
+st.write(analysis["signal_reason"])
+st.metric("คะแนนองค์ประกอบ", f"{analysis['score']} (ช่วง -6 ถึง +6 โดยประมาณ)")
+
+if analysis["signal"] != "WAIT":
+    direction = 1 if analysis["signal"] == "BUY" else -1
+    entry = price
+    stop = entry - direction * analysis["atr"] * 1.5
+    target1 = entry + direction * analysis["atr"] * 1.5
+    target2 = entry + direction * analysis["atr"] * 3.0
+    x1, x2, x3, x4 = st.columns(4)
+    x1.metric("Entry (อ้างอิง)", f"{entry:,.2f}")
+    x2.metric("Stop Loss", f"{stop:,.2f}")
+    x3.metric("Take Profit 1", f"{target1:,.2f}")
+    x4.metric("Take Profit 2", f"{target2:,.2f}")
+    st.caption("ระดับราคาเป็นตัวอย่างคำนวณจาก ATR เพื่อการศึกษา ยังไม่ใช่คำสั่งซื้อขายหรือสัญญาณที่ผ่านการทดสอบ")
+
+st.divider()
+st.subheader("🖼️ ภาพกราฟที่อัปโหลด")
+if uploaded_chart is not None:
+    st.image(uploaded_chart, caption=uploaded_chart.name, use_container_width=True)
+    st.info("เวอร์ชันนี้รองรับการแนบและแสดงภาพแล้ว แต่ยังไม่ได้ใช้โมเดล Vision อ่านเส้นหรืออ่านข้อความจากภาพโดยอัตโนมัติ")
+else:
+    st.caption("อัปโหลดภาพจาก MT5 หรือ TradingView เพื่อเก็บไว้ประกอบการวิเคราะห์")
+
+st.caption(
+    f"อัปเดตข้อมูลจากแหล่งฟรี · เวลาแสดงผล {datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')} "
+    "| ไม่ใช่คำแนะนำการลงทุน"
+)
+st.warning("ข้อมูลราคาอาจล่าช้า/คลาดเคลื่อน และกฎตรวจจับ SMC/ICT ในรุ่นเริ่มต้นเป็น heuristic ต้องตรวจสอบและทดสอบย้อนหลัง ห้ามใช้เป็นสัญญาณซื้อขายเงินจริงโดยไม่ตรวจสอบ")
