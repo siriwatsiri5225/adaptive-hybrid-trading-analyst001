@@ -237,7 +237,7 @@ def analyze_market(df: pd.DataFrame) -> dict:
     }
 
 
-def make_chart(df: pd.DataFrame, result: dict, mode: str) -> go.Figure:
+def make_chart(df: pd.DataFrame, result: dict, mode: str, setup=None) -> go.Figure:
     fig = go.Figure()
     fig.add_trace(go.Candlestick(
         x=df.index, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"],
@@ -262,6 +262,16 @@ def make_chart(df: pd.DataFrame, result: dict, mode: str) -> go.Figure:
             fig.add_trace(go.Scatter(x=[df.index[idx]], y=[price], mode="markers", name="Swing High", marker=dict(symbol="triangle-down", size=8), showlegend=False))
         for idx, price in result["lows"][-8:]:
             fig.add_trace(go.Scatter(x=[df.index[idx]], y=[price], mode="markers", name="Swing Low", marker=dict(symbol="triangle-up", size=8), showlegend=False))
+
+    if setup is not None and setup.zone is not None:
+        zone = setup.zone
+        fig.add_hrect(
+            y0=zone.low, y1=zone.high,
+            fillcolor="rgba(22,163,106,0.20)" if zone.direction == "bullish" else "rgba(220,70,70,0.20)",
+            line_width=1, line_dash="dash",
+            annotation_text=f"{zone.kind} {zone.grade} · {setup.zone_score}/100",
+            annotation_position="top left",
+        )
 
     fig.update_layout(
         height=650, template="plotly_dark", xaxis_rangeslider_visible=False,
@@ -323,7 +333,7 @@ c3.metric("RSI (14)", f"{analysis['rsi']:.1f}")
 c4.metric("ความผันผวน (ATR)", analysis["volatility"])
 
 st.subheader(f"{selected_symbol} · {timeframe}")
-st.plotly_chart(make_chart(df, analysis, mode), use_container_width=True)
+st.plotly_chart(make_chart(df, analysis, mode, setup), use_container_width=True)
 
 if mode == "Analysis Mode":
     left, middle, right = st.columns(3)
