@@ -1,38 +1,49 @@
 # Adaptive Hybrid Trading Analyst
 
-ระบบวิเคราะห์กราฟทองคำ (XAUUSD) และ Bitcoin (BTCUSD) ด้วย Python + Streamlit
+ระบบวิเคราะห์ตลาดหลายสินทรัพย์ด้วย Python + Streamlit โดยเริ่มจากข้อมูลอ้างอิงฟรี
 
-## ความสามารถในรุ่นเริ่มต้น
-- เลือกสินทรัพย์ XAUUSD และ BTCUSD
-- ดูกราฟแท่งเทียนหลายกรอบเวลา M5, M15, H1, H4 และ D1
-- คำนวณ EMA 20/50/200, RSI และ ATR
-- ตรวจจับ Swing High/Low, โครงสร้าง HH/HL/LH/LL, แนวรับแนวต้าน และ FVG เบื้องต้น
-- แสดงโหมด Analysis Mode และ Trading Mode
-- สร้างผลประเมิน BUY / SELL / WAIT พร้อมระดับราคาอ้างอิงจาก ATR
-- อัปโหลดและแสดงภาพกราฟเพื่อใช้ประกอบการวิเคราะห์
+## ขอบเขตสินทรัพย์
+- Gold: XAUUSD อ้างอิง (อาจ fallback เป็น GC=F ซึ่งเป็น Gold Futures)
+- Bitcoin: BTC-USD
+- น้ำมัน WTI: CL=F
+- น้ำมัน Brent: BZ=F
+- ดัชนีดอลลาร์: DX-Y.NYB (อาจ fallback เป็น UUP ETF ซึ่งเป็นเพียงตัวแทน)
+- ผลตอบแทนพันธบัตรรัฐบาลสหรัฐ 10 ปี: ^TNX
 
-## เริ่มใช้งานในเครื่อง
+ข้อมูลจาก Yahoo Finance ใช้เพื่อการศึกษาและพัฒนาระบบเท่านั้น ไม่ใช่ข้อมูลราคาเพื่อส่งคำสั่งซื้อขาย และอาจล่าช้า ขาดช่วง หรือมีข้อจำกัดของแต่ละสัญลักษณ์
+
+## โครงสร้างปัจจุบัน
+- `app.py`: Streamlit dashboard และตัวดึงข้อมูลตลาด
+- `analysis/market_structure.py`: ตรวจจับ Swing ที่ยืนยันแล้วและจัดประเภทโครงสร้าง HH/HL/LH/LL พร้อมโครงสร้าง BOS/CHoCH ขั้นต้น
+- `analysis/zones.py`: ตรวจจับ FVG และ Order Block candidates พร้อมคะแนนโซนเบื้องต้น
+- `tests/test_analysis_core.py`: การทดสอบพื้นฐานของโมดูลวิเคราะห์
+
+## แนวทางกลยุทธ์ที่กำหนด
+1. อ่านกราฟเปล่าและ Market Structure เป็นหลัก
+2. เน้น Trend Following และ Pullback Entry ไม่ฝืนสวนแนวโน้ม
+3. ใช้ Liquidity, OB, FVG, Supply/Demand, Support/Resistance และ Price Action ประกอบกัน
+4. Adaptive Entry เลือก Early หรือ Confirmation ตามสภาพตลาด แต่ผู้ใช้เป็นผู้ตัดสินใจเอง
+5. แยก Zone Quality, Setup Quality และ Risk/Execution Score
+6. Dynamic TP วางเป้าหมายเป็นระยะ 500 จุดต่อขั้น โดยต้องกำหนด Point Size แยกตามสินทรัพย์และโบรกเกอร์ก่อนใช้งานจริง
+7. ระบบแจ้งเตือนเท่านั้น ไม่มีการส่งคำสั่งซื้อขายเงินจริง
+
+## ติดตั้งและเปิดใช้งาน
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## เผยแพร่เป็นเว็บไซต์
-1. เชื่อม GitHub กับ Streamlit Community Cloud
-2. เลือก repository นี้
-3. เลือก branch `main` และไฟล์ `app.py`
-4. Deploy
+## ทดสอบโมดูล
+```bash
+pip install pytest
+pytest -q
+```
 
-## ข้อจำกัดที่ต้องทราบ
-- ใช้ Yahoo Finance เป็นแหล่งข้อมูลฟรีในรุ่นเริ่มต้น ข้อมูลอาจล่าช้า จำกัดช่วงย้อนหลัง และราคา XAUUSD อาจไม่ตรงกับโบรกเกอร์
-- กฎ SMC/ICT เป็นการตรวจจับเชิงกฎแบบเริ่มต้น ไม่ใช่มาตรฐานสากลหรือการยืนยันสัญญาณขั้นสูง
-- การอัปโหลดภาพยังเป็นการแสดงภาพ ไม่ได้อ่านภาพด้วย AI
-- สัญญาณเป็นผลทดลองเพื่อการศึกษา ยังไม่ผ่านการทดสอบย้อนหลังอย่างเพียงพอ และไม่ส่งคำสั่งซื้อขายจริง
-
-## แผนพัฒนาถัดไป
-1. เพิ่มการตรวจจับ BOS, CHoCH และ MSS ที่ยืนยันด้วย pivot
-2. เพิ่ม Trendline, Supply/Demand, Order Block และ liquidity zones
-3. เพิ่ม ICT Killzones, OTE, AMD และ SMT Divergence
-4. เพิ่ม multi-timeframe confluence และตัวกรองข่าว
-5. เพิ่ม Backtest, paper trading, สถิติ win rate, profit factor และ drawdown
-6. เพิ่มระบบแจ้งเตือน Telegram หลังทดสอบความถูกต้อง
+## ข้อจำกัดและสถานะการพัฒนา
+- โมดูล Structure และ Zone ที่เพิ่มเข้ามาเป็นฐานการพัฒนา ยังไม่ใช่ระบบส่งสัญญาณที่ผ่านการทดสอบเชิงสถิติ
+- FVG และ OB detection เป็น heuristic ตามกฎที่ระบุในโค้ด ต้องทดสอบและปรับนิยามก่อนใช้งานจริง
+- คะแนนโซนเป็นคะแนนตามกฎ ไม่ใช่เปอร์เซ็นต์โอกาสชนะ
+- การวิเคราะห์หลายสินทรัพย์ยังเป็นการแสดงข้อมูลแยกสินทรัพย์ ยังไม่ได้คำนวณ Cross-Asset Confirmation อย่างสมบูรณ์
+- การอัปโหลดภาพกราฟยังเป็นการแสดงภาพ ไม่ได้อ่านภาพด้วย AI
+- Telegram, Backtest, Paper Trading, ML และ Dynamic TP ยังอยู่ในแผนพัฒนาต่อไป
+- ห้ามใช้ผลวิเคราะห์รุ่นทดลองเป็นคำแนะนำหรือคำสั่งซื้อขายเงินจริงโดยไม่ตรวจสอบและทดสอบอย่างเพียงพอ
