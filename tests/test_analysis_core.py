@@ -1,6 +1,13 @@
 import pandas as pd
 
-from analysis.market_structure import classify_structure, detect_swings
+from analysis.market_structure import (
+    Swing,
+    classify_structure,
+    detect_latest_liquidity_sweep,
+    detect_latest_structure_event,
+    detect_liquidity_pools,
+    detect_swings,
+)
 from analysis.zones import detect_fvg_zones, score_zone, Zone
 
 
@@ -30,3 +37,47 @@ def test_zone_score_never_exceeds_100():
     zone = Zone("FVG", "bullish", 100, 101, 1, 2, 50, "D", True)
     result = score_zone(zone, "bullish", True, True, 10)
     assert result["score"] == 100
+
+
+
+def test_structure_event_only_fires_on_fresh_close_cross():
+    highs = [Swing(2, 2, 12.0, "high")]
+    lows = []
+    already_above = pd.DataFrame({"Close": [12.2, 12.5]})
+    assert detect_latest_structure_event(already_above, highs, lows, "bullish") is None
+
+    crossing = pd.DataFrame({"Close": [11.8, 12.2]})
+    event = detect_latest_structure_event(crossing, highs, lows, "bearish")
+    assert event is not None
+    assert event.kind == "CHoCH"
+    assert event.direction == "bullish"
+    assert event.level == 12.0
+
+
+def test_equal_high_liquidity_pool_detection():
+    swings = [
+        Swing(2, 2, 100.0, "high"),
+        Swing(5, 5, 100.15, "high"),
+        Swing(8, 8, 103.0, "high"),
+    ]
+    pools = detect_liquidity_pools(swings, "high", tolerance=0.2)
+    assert len(pools) == 1
+    assert pools[0].kind == "buy-side"
+    assert pools[0].touches == 2
+    assert pools[0].level == pytest.approx(100.075)
+
+
+def test_latest_liquidity_sweep_requires_wick_and_close_back_inside():
+    highs = [Swing(2, 2, 100.0, "high")]
+    lows = [Swing(3, 3, 90.0, "low")]
+    swept = pd.DataFrame({
+        "High": [99, 101], "Low": [95, 94], "Close": [98, 99],
+    })
+    event = detect_latest_liquidity_sweep(swept, highs, lows)
+    assert event is not None
+    assert event.kind == "buy-side sweep"
+    assert event.level == 100.0
+
+    no_reclaim = swept.copy()
+    no_reclaim.loc[1, "Close"] = 100.5
+    assert detect_latest_liquidity_sweep(no_reclaim, highs, lows) is None
