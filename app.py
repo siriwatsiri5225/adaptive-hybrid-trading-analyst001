@@ -6,6 +6,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 import yfinance as yf
 
@@ -64,50 +65,76 @@ TIMEFRAMES = {
 
 
 @st.cache_data(ttl=60, show_spinner=False)
+def load_binance_market_data(pair: str, timeframe: str) -> pd.DataFrame:
+    """Load public Binance spot klines; PAXG is a tokenized-gold proxy, not XAUUSD."""
+    interval_map = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h", "D1": "1d"}
+    response = requests.get(
+        "https://api.binance.com/api/v3/klines",
+        params={"symbol": pair, "interval": interval_map[timeframe], "limit": 1000},
+        headers={"User-Agent": "AdaptiveHybridTradingAnalyst/1.0"},
+        timeout=15,
+    )
+    response.raise_for_status()
+    rows = response.json()
+    if not isinstance(rows, list) or not rows:
+        return pd.DataFrame()
+    columns = ["Open time", "Open", "High", "Low", "Close", "Volume",
+               "Close time", "Quote volume", "Trades", "Taker buy base",
+               "Taker buy quote", "Ignore"]
+    frame = pd.DataFrame(rows, columns=columns)
+    for name in ["Open", "High", "Low", "Close", "Volume"]:
+        frame[name] = pd.to_numeric(frame[name], errors="coerce")
+    frame.index = pd.to_datetime(frame["Open time"], unit="ms", utc=True)
+    frame.index.name = "Datetime"
+    frame = frame[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    frame.attrs["source_ticker"] = f"Binance {pair}"
+    return frame.tail(500)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
 def load_market_data(ticker: str, timeframe: str) -> pd.DataFrame:
     interval, period = TIMEFRAMES[timeframe]
-    # Free Yahoo Finance symbols are reference feeds, not broker execution prices.
-    # GC=F and UUP are explicitly labeled proxies when used as fallbacks.
-    candidates = FALLBACK_SYMBOLS.get(ticker, [ticker])
 
+    # Yahoo has recently returned HTTP 401 for some Streamlit Cloud requests.
+    # Prefer a public exchange feed for BTC and a clearly labeled gold proxy.
+    binance_pair = {"BTC-USD": "BTCUSDT", "XAUUSD=X": "PAXGUSDT"}.get(ticker)
+    if binance_pair:
+        try:
+            data = load_binance_market_data(binance_pair, timeframe)
+            if not data.empty:
+                data.attrs["source_ticker"] = f"Binance {binance_pair}"
+                return data
+        except Exception:
+            pass
+
+    # Yahoo Finance remains a fallback for instruments without this exchange feed.
+    candidates = FALLBACK_SYMBOLS.get(ticker, [ticker])
     for candidate in candidates:
         try:
             data = yf.download(
-                candidate,
-                period=period,
-                interval=interval,
-                auto_adjust=False,
-                progress=False,
-                threads=False,
-                timeout=15,
+                candidate, period=period, interval=interval, auto_adjust=False,
+                progress=False, threads=False, timeout=15,
             )
         except Exception:
             continue
-
         if data is None or data.empty:
             continue
-
         if isinstance(data.columns, pd.MultiIndex):
             data.columns = data.columns.get_level_values(0)
-
         required = ["Open", "High", "Low", "Close"]
         if not all(column in data.columns for column in required):
             continue
-
         data = data[required + (["Volume"] if "Volume" in data.columns else [])].copy()
         data = data.dropna(subset=required)
         if data.empty:
             continue
-
         if timeframe == "H4":
             aggregation = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
             if "Volume" in data.columns:
                 aggregation["Volume"] = "sum"
             data = data.resample("4h").agg(aggregation).dropna()
-
         data.attrs["source_ticker"] = candidate
         return data.tail(500)
-
     return pd.DataFrame()
 
 
@@ -341,7 +368,7 @@ with st.sidebar:
         help="ใส่ Point Size ตามสัญลักษณ์และโบรกเกอร์ของคุณ ค่า 0 คือยังไม่กำหนดและจะไม่คำนวณราคา TP",
     )
     st.caption("ต้องตั้ง Point Size ให้ตรงกับโบรกเกอร์ก่อนใช้ TP เป็นราคา")
-    refresh = st.button("🔄 โหลดข้อมูลใหม่", use_container_width=True)
+    refresh = st.button("🔄 โหลดข้อมูลใหม่", width="stretch")
     uploaded_chart = st.file_uploader("อัปโหลดภาพกราฟ (PNG/JPG)", type=["png", "jpg", "jpeg"])
 
 if refresh:
@@ -357,7 +384,11 @@ if raw.empty or len(raw) < 30:
     st.stop()
 
 actual_source = raw.attrs.get("source_ticker", ticker)
-if ticker == "XAUUSD=X" and actual_source == "GC=F":
+if ticker == "XAUUSD=X" and actual_source == "Binance PAXGUSDT":
+    st.warning("กำลังใช้ PAXGUSDT จาก Binance เป็นตัวแทนทองคำแบบ Tokenized Gold ไม่ใช่ XAUUSD Spot ของโบรกเกอร์ และราคาอาจต่างกัน")
+elif ticker == "BTC-USD" and actual_source == "Binance BTCUSDT":
+    st.caption("แหล่งข้อมูล: Binance Spot · BTCUSDT (ข้อมูลอ้างอิง ไม่ใช่ราคาโบรกเกอร์)")
+elif ticker == "XAUUSD=X" and actual_source == "GC=F":
     st.warning("กำลังใช้ GC=F (Gold Futures) เป็นตัวแทน ไม่ใช่ราคา Spot XAUUSD ของโบรกเกอร์")
 elif ticker == "DX-Y.NYB" and actual_source == "UUP":
     st.warning("กำลังใช้ UUP ETF เป็นตัวแทนทิศทางดอลลาร์ ไม่ใช่ดัชนี DXY โดยตรง")
@@ -382,7 +413,7 @@ c3.metric("RSI (14)", f"{analysis['rsi']:.1f}")
 c4.metric("ความผันผวน (ATR)", analysis["volatility"])
 
 st.subheader(f"{selected_symbol} · {timeframe}")
-st.plotly_chart(make_chart(df, analysis, mode, setup, show_indicator_lines), use_container_width=True)
+st.plotly_chart(make_chart(df, analysis, mode, setup, show_indicator_lines), width="stretch")
 
 st.subheader("🧭 Multi-Timeframe Context")
 st.caption("ใช้แท่งของกรอบเวลาที่ปิดแล้วเท่านั้น · ต้องให้โครงสร้างและ EMA ไปทางเดียวกันจึงนับเป็นแนวโน้มยืนยัน")
@@ -475,7 +506,7 @@ else:
 st.divider()
 st.subheader("🖼️ ภาพกราฟที่อัปโหลด")
 if uploaded_chart is not None:
-    st.image(uploaded_chart, caption=uploaded_chart.name, use_container_width=True)
+    st.image(uploaded_chart, caption=uploaded_chart.name, width="stretch")
     st.info("เวอร์ชันนี้รองรับการแนบและแสดงภาพแล้ว แต่ยังไม่ได้ใช้โมเดล Vision อ่านเส้นหรืออ่านข้อความจากภาพโดยอัตโนมัติ")
 else:
     st.caption("อัปโหลดภาพจาก MT5 หรือ TradingView เพื่อเก็บไว้ประกอบการวิเคราะห์")
