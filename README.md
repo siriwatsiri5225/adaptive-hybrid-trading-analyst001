@@ -15,6 +15,7 @@
 ## โครงสร้างปัจจุบัน
 - `app.py`: Streamlit dashboard และตัวดึงข้อมูลตลาด
 - `analysis/market_structure.py`: ตรวจจับ Swing ที่ยืนยันแล้ว, HH/HL/LH/LL, BOS/CHoCH แบบ fresh close-cross และ Liquidity Sweep / Equal High-Low
+- `analysis/multi_timeframe.py`: สรุปแนวโน้มกรอบเวลาที่สูงกว่าโดยใช้แท่งที่ปิดแล้ว และต้องให้โครงสร้างกับ EMA สอดคล้องกัน
 - `analysis/zones.py`: ตรวจจับ FVG พร้อมสถานะ Fresh/Touched/Mitigated, Order Block candidates และ Supply/Demand candidates
 - `engine/trend_following.py`: ประเมิน Trend Following + Pullback และเลือก Early/Confirmation/WAIT
 - `risk/dynamic_tp.py`: สร้าง TP Ladder ตาม Point Size ที่ผู้ใช้กำหนด และตรวจสอบ RR geometry
@@ -47,7 +48,8 @@ pytest -q
 - การคำนวณราคา TP จะทำงานเมื่อผู้ใช้ระบุ Point Size ที่ถูกต้องของสินทรัพย์และโบรกเกอร์เท่านั้น ค่าเริ่มต้นไม่กำหนด Point Size เพื่อป้องกันการแสดงราคาเป้าหมายผิดหน่วย
 - FVG และ OB detection เป็น heuristic ตามกฎที่ระบุในโค้ด ต้องทดสอบและปรับนิยามก่อนใช้งานจริง
 - คะแนนโซนเป็นคะแนนตามกฎ ไม่ใช่เปอร์เซ็นต์โอกาสชนะ
+- Multi-Timeframe context รุ่นเริ่มต้นแสดงกรอบเวลาสูง 2 ระดับ โดยใช้แท่งที่ปิดแล้วเท่านั้น ยังไม่ใช่ตัวกรองบังคับสัญญาณ และยังต้องทดสอบกับข้อมูลตลาดหลายสภาวะ
 - การวิเคราะห์หลายสินทรัพย์ยังเป็นการแสดงข้อมูลแยกสินทรัพย์ ยังไม่ได้คำนวณ Cross-Asset Confirmation อย่างสมบูรณ์
 - การอัปโหลดภาพกราฟยังเป็นการแสดงภาพ ไม่ได้อ่านภาพด้วย AI
-- Telegram, Backtest, Paper Trading, ML และ Multi-Timeframe confirmation ยังอยู่ในแผนพัฒนาต่อไป
+- Telegram, Backtest, Paper Trading, ML และ Cross-Asset Confirmation ยังอยู่ในแผนพัฒนาต่อไป
 - ห้ามใช้ผลวิเคราะห์รุ่นทดลองเป็นคำแนะนำหรือคำสั่งซื้อขายเงินจริงโดยไม่ตรวจสอบและทดสอบอย่างเพียงพอ
