@@ -14,6 +14,7 @@ from analysis.market_structure import (
     detect_latest_structure_event,
     detect_swings as detect_confirmed_swings,
 )
+from analysis.zones import detect_supply_demand_zones
 from engine.trend_following import evaluate_trend_pullback
 from risk.trade_plan import build_trade_plan
 
@@ -246,6 +247,7 @@ def analyze_market(df: pd.DataFrame) -> dict:
         "signal": signal, "signal_reason": signal_reason,
         "support": sorted([x[1] for x in lows[-8:]]),
         "resistance": sorted([x[1] for x in highs[-8:]]),
+        "supply_demand": detect_supply_demand_zones(df, lookback=120),
     }
 
 
@@ -276,6 +278,14 @@ def make_chart(df: pd.DataFrame, result: dict, mode: str, setup=None,
                       line_color="#EF8B75", annotation_text="แนวต้าน")
 
     if mode == "Analysis Mode":
+        for zone in result.get("supply_demand", [])[-4:]:
+            if zone.status != "Invalidated":
+                fig.add_hrect(
+                    y0=zone.low, y1=zone.high,
+                    fillcolor="rgba(239,139,117,0.08)" if zone.kind == "Supply" else "rgba(85,166,160,0.08)",
+                    line=dict(width=1, dash="dot", color="#EF8B75" if zone.kind == "Supply" else "#55A6A0"),
+                    annotation_text=f"{zone.kind} · {zone.status}",
+                )
         for _, low, high in result["bullish_fvg"][-3:]:
             fig.add_hrect(y0=low, y1=high, fillcolor="rgba(38,166,154,0.12)",
                           line_width=0, annotation_text="Bullish FVG")
@@ -392,6 +402,10 @@ if mode == "Analysis Mode":
         st.markdown("#### Fair Value Gap")
         st.write(f"Bullish FVG ที่ตรวจพบ: {len(analysis['bullish_fvg'])}")
         st.write(f"Bearish FVG ที่ตรวจพบ: {len(analysis['bearish_fvg'])}")
+        sd = analysis["supply_demand"]
+        st.markdown("#### Supply / Demand")
+        st.write(f"Supply ที่ยังไม่ถูกทำลาย: {sum(z.kind == 'Supply' and z.status != 'Invalidated' for z in sd)}")
+        st.write(f"Demand ที่ยังไม่ถูกทำลาย: {sum(z.kind == 'Demand' and z.status != 'Invalidated' for z in sd)}")
 
     st.caption("BOS/CHoCH แสดงเฉพาะจังหวะปิดแท่งตัดผ่าน Swing ที่ยืนยันแล้ว ส่วน Liquidity Sweep ต้องมีไส้เทียนกวาดระดับและปิดกลับเข้าด้านใน")
 
