@@ -9,7 +9,7 @@ from analysis.market_structure import (
     detect_liquidity_pools,
     detect_swings,
 )
-from analysis.zones import detect_fvg_zones, score_zone, Zone
+from analysis.zones import detect_fvg_zones, detect_supply_demand_zones, score_zone, Zone
 
 
 def test_detect_fvg_and_zone_score():
@@ -82,3 +82,30 @@ def test_latest_liquidity_sweep_requires_wick_and_close_back_inside():
     no_reclaim = swept.copy()
     no_reclaim.loc[4, "Close"] = 100.5
     assert detect_latest_liquidity_sweep(no_reclaim, highs, lows) is None
+
+
+def test_fvg_mitigation_status_is_not_just_first_touch():
+    df = pd.DataFrame({
+        "High": [10.0, 11.0, 12.0, 13.0, 12.5],
+        "Low": [9.0, 10.0, 11.5, 12.0, 10.0],
+        "Close": [9.5, 10.5, 11.8, 12.5, 10.5],
+        "ATR": [1.0] * 5,
+    })
+    zones = detect_fvg_zones(df)
+    bullish = [z for z in zones if z.direction == "bullish"]
+    assert bullish
+    assert bullish[0].status == "Mitigated"
+    assert not bullish[0].fresh
+
+
+def test_supply_demand_candidates_use_confirmed_pivots():
+    df = pd.DataFrame({
+        "Open":  [9, 10, 11, 10, 9, 10, 11, 10, 9],
+        "High":  [10, 11, 15, 12, 10, 11, 14, 12, 10],
+        "Low":   [8, 9, 10, 9, 7, 9, 10, 9, 8],
+        "Close": [9, 10, 12, 10, 8, 10, 12, 10, 9],
+        "ATR": [1.0] * 9,
+    })
+    zones = detect_supply_demand_zones(df, swing_window=1)
+    assert any(z.kind == "Supply" for z in zones)
+    assert any(z.kind == "Demand" for z in zones)
