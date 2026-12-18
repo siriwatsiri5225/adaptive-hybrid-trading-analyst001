@@ -9,6 +9,11 @@ import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
 
+from analysis.market_structure import (
+    detect_latest_liquidity_sweep,
+    detect_latest_structure_event,
+    detect_swings as detect_confirmed_swings,
+)
 from engine.trend_following import evaluate_trend_pullback
 from risk.trade_plan import build_trade_plan
 
@@ -197,11 +202,18 @@ def analyze_market(df: pd.DataFrame) -> dict:
         if float(df["High"].iloc[i]) < float(df["Low"].iloc[i-2]):
             bearish_fvg.append((i, float(df["High"].iloc[i]), float(df["Low"].iloc[i-2])))
 
-    mss = "ยังไม่พบ MSS ตามกฎเบื้องต้น"
-    if last_highs and price > last_highs[-1][1] and trend_direction == 1:
-        mss = "อาจเกิด Bullish structure break"
-    elif last_lows and price < last_lows[-1][1] and trend_direction == -1:
-        mss = "อาจเกิด Bearish structure break"
+    confirmed_highs, confirmed_lows = detect_confirmed_swings(df)
+    event = detect_latest_structure_event(
+        df, confirmed_highs, confirmed_lows,
+        prior_bias="bullish" if trend_direction == 1 else "bearish" if trend_direction == -1 else "neutral",
+    )
+    sweep = detect_latest_liquidity_sweep(df, confirmed_highs, confirmed_lows, min_penetration=atr * 0.02)
+    mss = (
+        f"{event.kind} {'Bullish' if event.direction == 'bullish' else 'Bearish'} ที่ {event.level:,.2f}"
+        if event else "ยังไม่มีการปิดแท่งทะลุ Swing ล่าสุด"
+    )
+    sweep_high = bool(sweep and sweep.kind == "buy-side sweep")
+    sweep_low = bool(sweep and sweep.kind == "sell-side sweep")
 
     atr_percent = atr / price * 100 if price else 0
     volatility = "สูง" if atr_percent > 1.2 else "ปานกลาง" if atr_percent > 0.45 else "ต่ำ"
@@ -381,7 +393,7 @@ if mode == "Analysis Mode":
         st.write(f"Bullish FVG ที่ตรวจพบ: {len(analysis['bullish_fvg'])}")
         st.write(f"Bearish FVG ที่ตรวจพบ: {len(analysis['bearish_fvg'])}")
 
-    st.caption("OB, Trendline, Killzone, OTE, SMT และการยืนยัน MSS แบบ ICT ขั้นสูง จะเพิ่มเป็นโมดูลถัดไปหลังจากทดสอบกฎพื้นฐาน")
+    st.caption("BOS/CHoCH แสดงเฉพาะจังหวะปิดแท่งตัดผ่าน Swing ที่ยืนยันแล้ว ส่วน Liquidity Sweep ต้องมีไส้เทียนกวาดระดับและปิดกลับเข้าด้านใน")
 
 st.divider()
 st.subheader("🎯 Adaptive Trend-Following Setup")
