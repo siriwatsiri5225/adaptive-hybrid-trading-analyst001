@@ -25,6 +25,12 @@ def build_trade_plan(direction: str, entry: float, zone_low: float, zone_high: f
         raise ValueError("invalid entry, zone or ATR")
     buffer = atr * 0.2
     stop = zone_low - buffer if direction == "BUY" else zone_high + buffer
+    if direction == "BUY" and stop >= entry:
+        raise ValueError("BUY plan invalid: structural Stop Loss must be below entry")
+    if direction == "SELL" and stop <= entry:
+        raise ValueError("SELL plan invalid: structural Stop Loss must be above entry")
+    if point_size < 0:
+        raise ValueError("point_size cannot be negative")
     warnings: list[str] = []
     tps: tuple[TakeProfitLevel, ...] = ()
     rr = None
