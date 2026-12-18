@@ -14,12 +14,12 @@
 
 ## โครงสร้างปัจจุบัน
 - `app.py`: Streamlit dashboard และตัวดึงข้อมูลตลาด
-- `analysis/market_structure.py`: ตรวจจับ Swing ที่ยืนยันแล้วและจัดประเภทโครงสร้าง HH/HL/LH/LL พร้อมโครงสร้าง BOS/CHoCH ขั้นต้น
-- `analysis/zones.py`: ตรวจจับ FVG และ Order Block candidates พร้อมคะแนนโซนเบื้องต้น
+- `analysis/market_structure.py`: ตรวจจับ Swing ที่ยืนยันแล้ว, HH/HL/LH/LL, BOS/CHoCH แบบ fresh close-cross และ Liquidity Sweep / Equal High-Low
+- `analysis/zones.py`: ตรวจจับ FVG พร้อมสถานะ Fresh/Touched/Mitigated, Order Block candidates และ Supply/Demand candidates
 - `engine/trend_following.py`: ประเมิน Trend Following + Pullback และเลือก Early/Confirmation/WAIT
 - `risk/dynamic_tp.py`: สร้าง TP Ladder ตาม Point Size ที่ผู้ใช้กำหนด และตรวจสอบ RR geometry
 - `risk/trade_plan.py`: คำนวณ Stop Loss อ้างอิงขอบโซนและ ATR พร้อมประเมิน RR/ความเสี่ยงเบื้องต้น
-- `tests/`: ชุดทดสอบโครงสร้าง โซน และ TP
+- `tests/`: ชุดทดสอบโครงสร้าง Liquidity โซน และความถูกต้องของ Stop Loss/TP
 
 ## แนวทางกลยุทธ์ที่กำหนด
 1. อ่านกราฟเปล่าและ Market Structure เป็นหลัก
@@ -49,5 +49,5 @@ pytest -q
 - คะแนนโซนเป็นคะแนนตามกฎ ไม่ใช่เปอร์เซ็นต์โอกาสชนะ
 - การวิเคราะห์หลายสินทรัพย์ยังเป็นการแสดงข้อมูลแยกสินทรัพย์ ยังไม่ได้คำนวณ Cross-Asset Confirmation อย่างสมบูรณ์
 - การอัปโหลดภาพกราฟยังเป็นการแสดงภาพ ไม่ได้อ่านภาพด้วย AI
-- Telegram, Backtest, Paper Trading, ML และ Dynamic TP ยังอยู่ในแผนพัฒนาต่อไป
+- Telegram, Backtest, Paper Trading, ML และ Multi-Timeframe confirmation ยังอยู่ในแผนพัฒนาต่อไป
 - ห้ามใช้ผลวิเคราะห์รุ่นทดลองเป็นคำแนะนำหรือคำสั่งซื้อขายเงินจริงโดยไม่ตรวจสอบและทดสอบอย่างเพียงพอ
