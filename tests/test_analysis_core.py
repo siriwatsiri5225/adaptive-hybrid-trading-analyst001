@@ -43,10 +43,10 @@ def test_zone_score_never_exceeds_100():
 def test_structure_event_only_fires_on_fresh_close_cross():
     highs = [Swing(2, 2, 12.0, "high")]
     lows = []
-    already_above = pd.DataFrame({"Close": [12.2, 12.5]})
+    already_above = pd.DataFrame({"Close": [11.5, 11.8, 12.1, 12.2, 12.5]})
     assert detect_latest_structure_event(already_above, highs, lows, "bullish") is None
 
-    crossing = pd.DataFrame({"Close": [11.8, 12.2]})
+    crossing = pd.DataFrame({"Close": [11.0, 11.4, 11.6, 11.8, 12.2]})
     event = detect_latest_structure_event(crossing, highs, lows, "bearish")
     assert event is not None
     assert event.kind == "CHoCH"
@@ -71,7 +71,7 @@ def test_latest_liquidity_sweep_requires_wick_and_close_back_inside():
     highs = [Swing(2, 2, 100.0, "high")]
     lows = [Swing(3, 3, 90.0, "low")]
     swept = pd.DataFrame({
-        "High": [99, 101], "Low": [95, 94], "Close": [98, 99],
+        "High": [97, 98, 99, 99, 101], "Low": [95, 94, 93, 94, 94], "Close": [96, 97, 98, 98, 99],
     })
     event = detect_latest_liquidity_sweep(swept, highs, lows)
     assert event is not None
