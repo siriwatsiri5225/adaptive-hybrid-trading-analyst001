@@ -72,7 +72,7 @@ def test_latest_liquidity_sweep_requires_wick_and_close_back_inside():
     highs = [Swing(2, 2, 100.0, "high")]
     lows = [Swing(3, 3, 90.0, "low")]
     swept = pd.DataFrame({
-        "High": [97, 98, 99, 99, 101], "Low": [95, 94, 93, 94, 94], "Close": [96, 97, 98, 98, 99],
+        "High": [97.0, 98.0, 99.0, 99.0, 101.0], "Low": [95.0, 94.0, 93.0, 94.0, 94.0], "Close": [96.0, 97.0, 98.0, 98.0, 99.0],
     })
     event = detect_latest_liquidity_sweep(swept, highs, lows)
     assert event is not None
