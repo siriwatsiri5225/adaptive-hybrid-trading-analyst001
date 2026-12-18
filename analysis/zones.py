@@ -58,12 +58,19 @@ def detect_fvg_zones(df: pd.DataFrame, lookback: int = 120, atr_column: str = "A
         # Base score only: trend, liquidity and confluence are added by the full engine later.
         score = min(100, 45 + size_score)
         touched = False
+        mitigated = False
         for j in range(i + 1, len(df)):
-            if float(df["Low"].iloc[j]) <= high and float(df["High"].iloc[j]) >= low:
+            candle_low = float(df["Low"].iloc[j])
+            candle_high = float(df["High"].iloc[j])
+            if candle_low <= high and candle_high >= low:
                 touched = True
-                break
-        zones.append(Zone("FVG", direction, low, high, df.index[i], i, score, _grade(score), not touched,
-                          "Fresh" if not touched else "Touched"))
+            if direction == "bullish" and candle_low <= low:
+                mitigated = True
+            elif direction == "bearish" and candle_high >= high:
+                mitigated = True
+        status = "Mitigated" if mitigated else "Touched" if touched else "Fresh"
+        zones.append(Zone("FVG", direction, low, high, df.index[i], i, score, _grade(score),
+                          status == "Fresh", status))
     return zones
 
 
@@ -126,3 +133,53 @@ def score_zone(zone: Zone, trend_bias: str = "neutral", has_liquidity_sweep: boo
     score = max(0, min(100, score))
     return {"score": score, "grade": _grade(score), "reasons": reasons,
             "is_trade_signal": False}
+
+
+def detect_supply_demand_zones(
+    df: pd.DataFrame,
+    lookback: int = 160,
+    swing_window: int = 3,
+    atr_column: str = "ATR",
+) -> list[Zone]:
+    """Create supply/demand candidates around confirmed pivot candles.
+
+    Zone boundaries use the pivot candle's full range. These are analytical
+    candidates, not proof of institutional orders or automatic trade signals.
+    """
+    required = {"Open", "High", "Low", "Close"}
+    if not required.issubset(df.columns):
+        raise ValueError(f"DataFrame must contain {sorted(required)}")
+    if swing_window < 1 or lookback < 1:
+        raise ValueError("swing_window and lookback must be positive")
+    start = max(swing_window, len(df) - lookback)
+    end = len(df) - swing_window
+    zones: list[Zone] = []
+    for i in range(start, end):
+        high = float(df["High"].iloc[i])
+        low = float(df["Low"].iloc[i])
+        left_high = df["High"].iloc[i-swing_window:i]
+        right_high = df["High"].iloc[i+1:i+swing_window+1]
+        left_low = df["Low"].iloc[i-swing_window:i]
+        right_low = df["Low"].iloc[i+1:i+swing_window+1]
+        is_supply = high > float(left_high.max()) and high >= float(right_high.max())
+        is_demand = low < float(left_low.min()) and low <= float(right_low.min())
+        if not (is_supply or is_demand):
+            continue
+        direction = "bearish" if is_supply else "bullish"
+        touched = False
+        invalidated = False
+        for j in range(i + 1, len(df)):
+            future_low = float(df["Low"].iloc[j])
+            future_high = float(df["High"].iloc[j])
+            if future_low <= high and future_high >= low:
+                touched = True
+            if direction == "bullish" and future_low < low:
+                invalidated = True
+            elif direction == "bearish" and future_high > high:
+                invalidated = True
+        status = "Invalidated" if invalidated else "Touched" if touched else "Fresh"
+        atr = float(df[atr_column].iloc[i]) if atr_column in df.columns and pd.notna(df[atr_column].iloc[i]) else 0.0
+        score = min(70, 50 + (10 if atr > 0 and (high - low) >= atr * 0.5 else 0))
+        zones.append(Zone("Supply" if is_supply else "Demand", direction, low, high,
+                          df.index[i], i, score, _grade(score), status == "Fresh", status))
+    return zones
