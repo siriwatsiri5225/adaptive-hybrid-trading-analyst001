@@ -14,3 +14,11 @@ def test_trade_plan_requires_point_size_for_tp():
     plan = build_trade_plan("SELL", entry=100, zone_low=99, zone_high=101, atr=2, point_size=0)
     assert not plan.take_profits
     assert any("Point Size" in warning for warning in plan.warnings)
+
+
+def test_trade_plan_rejects_stop_on_wrong_side_of_entry():
+    with pytest.raises(ValueError, match="Stop Loss must be below entry"):
+        build_trade_plan("BUY", entry=90, zone_low=99, zone_high=101, atr=2, point_size=0.01)
+
+    with pytest.raises(ValueError, match="Stop Loss must be above entry"):
+        build_trade_plan("SELL", entry=110, zone_low=99, zone_high=101, atr=2, point_size=0.01)
