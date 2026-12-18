@@ -80,5 +80,5 @@ def test_latest_liquidity_sweep_requires_wick_and_close_back_inside():
     assert event.level == 100.0
 
     no_reclaim = swept.copy()
-    no_reclaim.loc[1, "Close"] = 100.5
+    no_reclaim.loc[4, "Close"] = 100.5
     assert detect_latest_liquidity_sweep(no_reclaim, highs, lows) is None
