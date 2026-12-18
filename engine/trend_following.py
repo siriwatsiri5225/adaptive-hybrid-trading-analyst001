@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import pandas as pd
@@ -118,3 +118,26 @@ def evaluate_trend_pullback(df: pd.DataFrame, swing_left: int = 3, swing_right: 
         direction = "WAIT"
         style = "Wait"
     return SetupResult(direction, style, score, zone_eval["score"], zone, tuple(reasons), tuple(blocked), bias)
+
+
+
+def apply_higher_timeframe_filter(setup: SetupResult, context: dict) -> SetupResult:
+    """Block a setup only when both completed higher timeframes agree against it."""
+    overall = context.get("overall", "neutral")
+    if setup.direction == "WAIT" or overall == "neutral":
+        return setup
+    setup_bias = "bullish" if setup.direction == "BUY" else "bearish"
+    if overall == setup_bias:
+        return replace(
+            setup,
+            reasons=setup.reasons + ("กรอบเวลาสูง 2 ระดับสนับสนุนทิศทางเดียวกัน",),
+        )
+    blocked = setup.blocked_reasons + (
+        "กรอบเวลาสูง 2 ระดับยืนยันสวนทางกับ Setup — ระงับสัญญาณและรอ",
+    )
+    return replace(
+        setup,
+        direction="WAIT",
+        entry_style="Wait",
+        blocked_reasons=blocked,
+    )
