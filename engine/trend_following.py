@@ -5,7 +5,12 @@ from typing import Literal
 
 import pandas as pd
 
-from analysis.market_structure import classify_structure, detect_latest_structure_event, detect_swings
+from analysis.market_structure import (
+    classify_structure,
+    detect_latest_liquidity_sweep,
+    detect_latest_structure_event,
+    detect_swings,
+)
 from analysis.zones import Zone, detect_fvg_zones, detect_order_block_candidates, score_zone
 
 
@@ -49,11 +54,26 @@ def evaluate_trend_pullback(df: pd.DataFrame, swing_left: int = 3, swing_right: 
     direction = "BUY" if bias == "bullish" else "SELL"
     zones = detect_fvg_zones(df)
     zones += detect_order_block_candidates(df)
-    zone = _nearest_zone(zones, price, bias, atr)
+    # Prefer unmitigated zones; touched zones remain available for analysis
+    # but should not outrank a fresh pullback candidate.
+    fresh_zones = [z for z in zones if z.fresh]
+    zone = _nearest_zone(fresh_zones or zones, price, bias, atr)
     if zone is None:
         return SetupResult("WAIT", "Wait", 0, 0, None, (f"แนวโน้ม {bias} แต่ยังไม่พบโซน Pullback ที่อยู่ใกล้ราคา",), (), bias)
 
-    zone_eval = score_zone(zone, trend_bias=bias)
+    sweep = detect_latest_liquidity_sweep(df, highs, lows, min_penetration=atr * 0.02)
+    event = detect_latest_structure_event(df, highs, lows, prior_bias=bias)
+    aligned_sweep = bool(
+        sweep and (
+            (bias == "bullish" and sweep.kind == "sell-side sweep")
+            or (bias == "bearish" and sweep.kind == "buy-side sweep")
+        )
+    )
+    zone_eval = score_zone(
+        zone, trend_bias=bias,
+        has_liquidity_sweep=aligned_sweep,
+        has_structure_break=bool(event and event.direction == bias),
+    )
     reasons = [f"โครงสร้างหลัก {structure['label']}", f"พบ {zone.kind} ฝั่ง {zone.direction}"]
     reasons.extend(zone_eval["reasons"])
     blocked: list[str] = []
@@ -69,7 +89,6 @@ def evaluate_trend_pullback(df: pd.DataFrame, swing_left: int = 3, swing_right: 
     candle_direction = 1 if body > 0 else -1 if body < 0 else 0
     expected_direction = 1 if bias == "bullish" else -1
     rejection = candle_direction == expected_direction and abs(body) / candle_range >= 0.45
-    event = detect_latest_structure_event(df, highs, lows, prior_bias=bias)
     confirmed = bool(event and event.direction == bias and event.kind in {"BOS", "CHoCH"})
 
     score = 20  # aligned major structure
