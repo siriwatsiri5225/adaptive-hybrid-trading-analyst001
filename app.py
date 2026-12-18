@@ -238,8 +238,8 @@ def analyze_market(df: pd.DataFrame) -> dict:
 
 
 def make_chart(df: pd.DataFrame, result: dict, mode: str, setup=None,
-               show_overlays: bool = False) -> go.Figure:
-    """Keep the default chart clean; analytical overlays are optional."""
+               show_indicator_lines: bool = False) -> go.Figure:
+    """Keep meaningful price zones visible; hide decorative indicator lines by default."""
     fig = go.Figure()
     fig.add_trace(go.Candlestick(
         x=df.index, open=df["Open"], high=df["High"], low=df["Low"], close=df["Close"],
@@ -255,7 +255,24 @@ def make_chart(df: pd.DataFrame, result: dict, mode: str, setup=None,
         whiskerwidth=0.55,
     ))
 
-    if show_overlays:
+    # Support/resistance and FVG are analytical price zones, so keep them visible.
+    for level in result["support"][-4:]:
+        fig.add_hline(y=level, line_dash="dot", opacity=.42,
+                      line_color="#55A6A0", annotation_text="แนวรับ")
+    for level in result["resistance"][-4:]:
+        fig.add_hline(y=level, line_dash="dot", opacity=.42,
+                      line_color="#EF8B75", annotation_text="แนวต้าน")
+
+    if mode == "Analysis Mode":
+        for _, low, high in result["bullish_fvg"][-3:]:
+            fig.add_hrect(y0=low, y1=high, fillcolor="rgba(38,166,154,0.12)",
+                          line_width=0, annotation_text="Bullish FVG")
+        for _, low, high in result["bearish_fvg"][-3:]:
+            fig.add_hrect(y0=low, y1=high, fillcolor="rgba(239,83,80,0.12)",
+                          line_width=0, annotation_text="Bearish FVG")
+
+    # EMA lines are optional and hidden by default to reduce chart clutter.
+    if show_indicator_lines:
         fig.add_trace(go.Scatter(x=df.index, y=df["EMA20"], name="EMA 20",
                                  line=dict(width=1, color="#E6B85C")))
         fig.add_trace(go.Scatter(x=df.index, y=df["EMA50"], name="EMA 50",
@@ -264,39 +281,24 @@ def make_chart(df: pd.DataFrame, result: dict, mode: str, setup=None,
             fig.add_trace(go.Scatter(x=df.index, y=df["EMA200"], name="EMA 200",
                                      line=dict(width=1, dash="dot", color="#A78BFA")))
 
-            for level in result["support"][-4:]:
-                fig.add_hline(y=level, line_dash="dot", opacity=.35,
-                              line_color="#55A6A0", annotation_text="Support")
-            for level in result["resistance"][-4:]:
-                fig.add_hline(y=level, line_dash="dot", opacity=.35,
-                              line_color="#EF8B75", annotation_text="Resistance")
-
-            for _, low, high in result["bullish_fvg"][-3:]:
-                fig.add_hrect(y0=low, y1=high, fillcolor="rgba(38,166,154,0.10)",
-                              line_width=0, annotation_text="Bullish FVG")
-            for _, low, high in result["bearish_fvg"][-3:]:
-                fig.add_hrect(y0=low, y1=high, fillcolor="rgba(239,83,80,0.10)",
-                              line_width=0, annotation_text="Bearish FVG")
-
-        if setup is not None and setup.zone is not None:
-            zone = setup.zone
-            fig.add_hrect(
-                y0=zone.low, y1=zone.high,
-                fillcolor="rgba(22,163,106,0.13)" if zone.direction == "bullish" else "rgba(220,70,70,0.13)",
-                line_width=1, line_dash="dash",
-                annotation_text=f"{zone.kind} {zone.grade} · {setup.zone_score}/100",
-                annotation_position="top left",
-            )
+    if setup is not None and setup.zone is not None:
+        zone = setup.zone
+        fig.add_hrect(
+            y0=zone.low, y1=zone.high,
+            fillcolor="rgba(22,163,106,0.13)" if zone.direction == "bullish" else "rgba(220,70,70,0.13)",
+            line_width=1, line_dash="dash",
+            annotation_text=f"{zone.kind} {zone.grade} · {setup.zone_score}/100",
+            annotation_position="top left",
+        )
 
     fig.update_layout(
         height=560, template="plotly_dark", xaxis_rangeslider_visible=False,
-        margin=dict(l=10, r=10, t=25, b=10), showlegend=show_overlays,
+        margin=dict(l=10, r=10, t=25, b=10), showlegend=show_indicator_lines,
         yaxis_title="ราคา", hovermode="x unified",
         xaxis=dict(showgrid=False),
         yaxis=dict(showgrid=True, gridcolor="rgba(150,150,150,0.12)"),
     )
     return fig
-
 
 with st.sidebar:
     st.header("ตั้งค่าการวิเคราะห์")
@@ -305,10 +307,10 @@ with st.sidebar:
     mode = st.radio("โหมดแสดงผล", ["Analysis Mode", "Trading Mode"], horizontal=False)
     st.caption("Analysis = แสดงรายละเอียด | Trading = ลดข้อมูลบนกราฟ")
     st.caption("ข้อมูลหลายสินทรัพย์เป็นข้อมูลอ้างอิงฟรี อาจล่าช้าหรือขาดช่วง")
-    show_chart_overlays = st.checkbox(
-        "แสดงเส้นและโซนวิเคราะห์บนกราฟ",
+    show_indicator_lines = st.checkbox(
+        "แสดงเส้น EMA",
         value=False,
-        help="ปิดไว้เป็นค่าเริ่มต้น ระบบยังคำนวณโครงสร้างและโซนตามปกติ แต่ซ่อนเส้นเพื่อลดความรก",
+        help="ซ่อนเส้น EMA เป็นค่าเริ่มต้น แต่ยังแสดงแนวรับ แนวต้าน และ FVG บนกราฟ",
     )
     point_size = st.number_input(
         "Point Size ของสินทรัพย์นี้",
@@ -355,7 +357,7 @@ c3.metric("RSI (14)", f"{analysis['rsi']:.1f}")
 c4.metric("ความผันผวน (ATR)", analysis["volatility"])
 
 st.subheader(f"{selected_symbol} · {timeframe}")
-st.plotly_chart(make_chart(df, analysis, mode, setup, show_chart_overlays), use_container_width=True)
+st.plotly_chart(make_chart(df, analysis, mode, setup, show_indicator_lines), use_container_width=True)
 
 if mode == "Analysis Mode":
     left, middle, right = st.columns(3)
