@@ -16,7 +16,7 @@ from analysis.market_structure import (
 )
 from analysis.zones import detect_supply_demand_zones
 from analysis.multi_timeframe import build_multi_timeframe_context
-from engine.trend_following import evaluate_trend_pullback
+from engine.trend_following import apply_higher_timeframe_filter, evaluate_trend_pullback
 from risk.trade_plan import build_trade_plan
 
 st.set_page_config(
@@ -372,6 +372,7 @@ df = add_indicators(raw)
 analysis = analyze_market(df)
 setup = evaluate_trend_pullback(df)
 mtf = build_multi_timeframe_context(df, timeframe)
+setup = apply_higher_timeframe_filter(setup, mtf)
 price = analysis["price"]
 
 c1, c2, c3, c4 = st.columns(4)
