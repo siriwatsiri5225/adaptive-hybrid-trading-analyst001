@@ -15,6 +15,7 @@ from analysis.market_structure import (
     detect_swings as detect_confirmed_swings,
 )
 from analysis.zones import detect_supply_demand_zones
+from analysis.multi_timeframe import build_multi_timeframe_context
 from engine.trend_following import evaluate_trend_pullback
 from risk.trade_plan import build_trade_plan
 
@@ -370,6 +371,7 @@ else:
 df = add_indicators(raw)
 analysis = analyze_market(df)
 setup = evaluate_trend_pullback(df)
+mtf = build_multi_timeframe_context(df, timeframe)
 price = analysis["price"]
 
 c1, c2, c3, c4 = st.columns(4)
@@ -380,6 +382,18 @@ c4.metric("ความผันผวน (ATR)", analysis["volatility"])
 
 st.subheader(f"{selected_symbol} · {timeframe}")
 st.plotly_chart(make_chart(df, analysis, mode, setup, show_indicator_lines), use_container_width=True)
+
+st.subheader("🧭 Multi-Timeframe Context")
+st.caption("ใช้แท่งของกรอบเวลาที่ปิดแล้วเท่านั้น · ต้องให้โครงสร้างและ EMA ไปทางเดียวกันจึงนับเป็นแนวโน้มยืนยัน")
+mtf_cols = st.columns(2)
+for column, (higher_tf, details) in zip(mtf_cols, [(k, v) for k, v in mtf.items() if isinstance(v, dict)]):
+    column.metric(higher_tf, details["label"], help=f"EMA: {details['ema_alignment']} · แท่งที่ใช้: {details['bars']}")
+if mtf["overall"] == "bullish":
+    st.success("กรอบเวลาสูงสนับสนุนฝั่ง BUY")
+elif mtf["overall"] == "bearish":
+    st.error("กรอบเวลาสูงสนับสนุนฝั่ง SELL")
+else:
+    st.info("กรอบเวลาสูงยังไม่ยืนยันฝั่งเดียวกัน — ลดความมั่นใจและรอ ไม่ฝืนเข้า")
 
 if mode == "Analysis Mode":
     left, middle, right = st.columns(3)
